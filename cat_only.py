@@ -4,6 +4,21 @@ from pathlib import Path
 
 if sys.platform == "win32":
     import winreg
+    _u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
+    _LRES, _WP, _LP = ctypes.c_ssize_t, ctypes.c_size_t, ctypes.c_ssize_t
+    _WNDPROC = ctypes.WINFUNCTYPE(_LRES, wt.HWND, wt.UINT, _WP, _LP)
+    _GLP = _u32.GetWindowLongPtrW if hasattr(_u32, "GetWindowLongPtrW") else _u32.GetWindowLongW
+    _SLP = _u32.SetWindowLongPtrW if hasattr(_u32, "SetWindowLongPtrW") else _u32.SetWindowLongW
+    _GLP.argtypes, _GLP.restype = [wt.HWND, ctypes.c_int], ctypes.c_ssize_t
+    _SLP.argtypes, _SLP.restype = [wt.HWND, ctypes.c_int, ctypes.c_ssize_t], ctypes.c_ssize_t
+    _u32.CallWindowProcW.argtypes = [ctypes.c_ssize_t, wt.HWND, wt.UINT, _WP, _LP]
+    _u32.CallWindowProcW.restype = _LRES
+    _u32.GetAncestor.argtypes, _u32.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
+    _u32.GetForegroundWindow.restype = wt.HWND
+    _u32.SetForegroundWindow.argtypes, _u32.SetForegroundWindow.restype = [wt.HWND], wt.BOOL
+    _u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+    _u32.GetClipboardSequenceNumber.restype = wt.DWORD
+    _k32.GetTickCount.restype = wt.DWORD
 
 APP = "MiniCat"
 REG = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -20,7 +35,6 @@ GRIDS = {
     "groom": "..........OO.....OO. .........OBPO...OPBO .........OBBBBSBBBBO .........OBBBBBBBBBO .........OBBOBBBOBBO .........OBBBWPOWWBO ..OOO...OOBBBBOWWBO. .OBBBOOBBBBWWWWOBBO. .OBO..OBBBBWWWWBBBO. ..OBOOBBBBBWWWWBBBO. ...OOBBBBBBBBBBBBBO. ....OOOOOOWWOOOWWOO.".split(),
     "stretch": ".................... ..OO................ .OBBO............... .OBO..OOOO...OO..OO. ..OOOBBBBBO.OBPOOPBO ...OBBBBSBOOBBBBSBBO ...OBBBBBBBOBBBBOBBO ...OBBBWWWBBBBWPWBBO ...OBBO..OOBBBBBBBBO ...OBBO...OOBBBBBBOO ...OWWO...OWWO.OWWO. ...OOOO...OOOO.OOOO.".split(),
 }
-
 COATS = {
     "Рыжик": {"O": "#3B2314", "B": "#F2994A", "S": "#C96A28", "W": "#FFF4E6", "P": "#F5A3B5", "E": "#1E293B"},
     "Чёрный": {"O": "#0A0C10", "B": "#252A34", "S": "#171A21", "W": "#E2E8F0", "P": "#E88DA2", "E": "#FACC15"},
@@ -29,6 +43,15 @@ COATS = {
     "Крем": {"O": "#4A3525", "B": "#EED6B8", "S": "#C69C72", "W": "#FFFDF7", "P": "#F29EA8", "E": "#1E293B"},
 }
 PET_PHRASES = ("мррр…", "мур!", "ещё чуток", "кайф ♥")
+COPY_PHRASES = ("в карман!", "скопировано!", "оп, готово!")
+WAKE_PHRASES = ("о, клиент!", "потянушки~", "за работу!")
+HOUR_MSGS = {
+    9: "удачной смены!",
+    10: "с открытием!",
+    13: "перерыв на чай?",
+    20: "скоро закрытие~",
+    22: "всё, закрытие!",
+}
 
 
 class _RECT(ctypes.Structure):
@@ -37,11 +60,6 @@ class _RECT(ctypes.Structure):
 
 class _LII(ctypes.Structure):
     _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
-
-
-if sys.platform == "win32":
-    _u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
-    _k32.GetTickCount.restype = wt.DWORD
 
 
 def _work_area(root):
@@ -67,6 +85,15 @@ def _idle_sec():
     return 0.0
 
 
+def _clip_seq():
+    if sys.platform == "win32":
+        try:
+            return int(_u32.GetClipboardSequenceNumber())
+        except Exception:
+            pass
+    return 0
+
+
 def _autostart(on=None):
     if sys.platform != "win32":
         return False
@@ -77,11 +104,7 @@ def _autostart(on=None):
                 return True
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG, 0, winreg.KEY_SET_VALUE) as k:
             if on:
-                if getattr(sys, "frozen", False):
-                    cmd = f'"{Path(sys.executable).resolve()}"'
-                else:
-                    pyw = Path(sys.executable).with_name("pythonw.exe")
-                    cmd = f'"{pyw if pyw.exists() else sys.executable}" "{Path(__file__).resolve()}"'
+                cmd = f'"{Path(sys.executable).resolve()}"' if getattr(sys, "frozen", False) else f'"{Path(sys.executable).with_name("pythonw.exe") if Path(sys.executable).with_name("pythonw.exe").exists() else sys.executable}" "{Path(__file__).resolve()}"'
                 winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, cmd)
             else:
                 try:
@@ -94,7 +117,7 @@ def _autostart(on=None):
 
 
 def _load_cfg():
-    d = {"coat": "Рыжик", "scale": 4, "auto_sleep": True, "walk": True}
+    d = {"coat": "Рыжик", "scale": 4, "auto_sleep": True, "walk": True, "react": True}
     try:
         if CFG.exists():
             d.update(json.loads(CFG.read_text("utf-8")))
@@ -119,6 +142,8 @@ class MiniCat:
         self.root, self.cfg, self.running = root, _load_cfg(), True
         self.coat, self.scale = self.cfg["coat"], self.cfg["scale"]
         self.auto_sleep, self.allow_walk = bool(self.cfg["auto_sleep"]), bool(self.cfg["walk"])
+        self.react = bool(self.cfg.get("react", True))
+        self._hwnd = self._wp_ref = None
 
         root.title(APP)
         root.overrideredirect(True)
@@ -127,7 +152,7 @@ class MiniCat:
         if sys.platform == "win32":
             root.wm_attributes("-transparentcolor", TRANS)
 
-        self.cv = tk.Canvas(root, bg=TRANS, highlightthickness=0, bd=0, cursor="hand2")
+        self.cv = tk.Canvas(root, bg=TRANS, highlightthickness=0, bd=0, cursor="hand2", takefocus=0)
         self.cv.pack()
         now = time.monotonic()
         self.state = "walk" if self.allow_walk else "idle"
@@ -135,6 +160,8 @@ class MiniCat:
         self.blink_end, self.next_blink = 0.0, now + 3.5
         self.state_end, self.hop_t0 = now + random.uniform(3.5, 6.5), 0.0
         self.last_pet, self.pet_n = 0.0, 0
+        self._hlx, self._hacc, self._hcd = None, 0, 0.0
+        self._clip_seq, self._last_hour = _clip_seq(), time.localtime().tm_hour
         self.bubble, self.bubble_end, self.parts = "", 0.0, []
         self.drag, self.moved, self.px, self.py, self.wsx, self.wsy, self.samples = False, 0, 0, 0, 0.0, 0.0, []
         self.x = self.y = self.vx = self.vy = 0.0
@@ -144,12 +171,15 @@ class MiniCat:
         self.v_scale = tk.IntVar(value=self.scale)
         self.v_sleep = tk.BooleanVar(value=self.auto_sleep)
         self.v_walk = tk.BooleanVar(value=self.allow_walk)
+        self.v_react = tk.BooleanVar(value=self.react)
         self.v_auto = tk.BooleanVar(value=_autostart())
 
         self._resize()
         lx, rx, gy = self._bounds()
         self.x, self.y = lx + (rx - lx) * 0.72, float(gy)
         self._move(True)
+        self._apply_noactivate()
+        root.after(200, self._apply_noactivate)
 
         self.cv.bind("<ButtonPress-1>", self._press)
         self.cv.bind("<B1-Motion>", self._motion)
@@ -158,6 +188,25 @@ class MiniCat:
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._draw_cat(True)
         self._tick()
+
+    def _apply_noactivate(self):
+        if sys.platform != "win32":
+            return
+        try:
+            self.root.update_idletasks()
+            raw = wt.HWND(self.root.winfo_id())
+            hwnd = _u32.GetAncestor(raw, 2) or raw
+            self._hwnd = hwnd
+            _SLP(hwnd, -20, _GLP(hwnd, -20) | 0x80 | 0x08000000)  # TOOLWINDOW | NOACTIVATE
+            _u32.SetWindowPos(hwnd, wt.HWND(-1), 0, 0, 0, 0, 0x0033)
+            old_wp = _GLP(hwnd, -4)
+            if old_wp and not self._wp_ref:
+                def _proc(h, msg, wp, lp):
+                    return 3 if msg == 0x0021 else _u32.CallWindowProcW(old_wp, h, msg, wp, lp)
+                self._wp_ref = _WNDPROC(_proc)
+                _SLP(hwnd, -4, ctypes.cast(self._wp_ref, ctypes.c_void_p).value)
+        except Exception:
+            pass
 
     def _resize(self):
         self.w, self.h = max(144, 22 * self.scale + 28), max(112, 12 * self.scale + 44)
@@ -179,6 +228,11 @@ class MiniCat:
     def say(self, txt, sec=2.2):
         self.bubble, self.bubble_end, self.fx_dirty = txt, time.monotonic() + sec, True
 
+    def _hearts(self, n=2):
+        for _ in range(n):
+            self.parts.append({"k": "h", "x": self.w / 2 + random.uniform(-18, 18), "y": self._oy() - 4, "vx": random.uniform(-0.4, 0.4), "vy": random.uniform(-1.3, -0.7), "l": 1.0})
+        self.fx_dirty = True
+
     def pet(self):
         now = time.monotonic()
         if self.state == "sleep":
@@ -186,9 +240,7 @@ class MiniCat:
             self.say("потянушки~", 1.8)
         self.pet_n = self.pet_n + 1 if now - self.last_pet < 2.2 else 1
         self.last_pet, self.hop_t0 = now, now
-        for _ in range(4 if self.pet_n >= 3 else 2):
-            self.parts.append({"k": "h", "x": self.w / 2 + random.uniform(-18, 18), "y": self._oy() - 4, "vx": random.uniform(-0.4, 0.4), "vy": random.uniform(-1.3, -0.7), "l": 1.0})
-        self.fx_dirty = True
+        self._hearts(4 if self.pet_n >= 3 else 2)
         if self.pet_n >= 3:
             self.say(random.choice(PET_PHRASES), 2.0)
 
@@ -261,18 +313,26 @@ class MiniCat:
         m.add_cascade(label="Размер", menu=sm)
         m.add_checkbutton(label="Гулять самому", variable=self.v_walk, selectcolor="#5EEAD4", command=self._save_flags)
         m.add_checkbutton(label="Авто-сон", variable=self.v_sleep, selectcolor="#5EEAD4", command=self._save_flags)
+        m.add_checkbutton(label="Реакции", variable=self.v_react, selectcolor="#5EEAD4", command=self._save_flags)
         if sys.platform == "win32":
             m.add_checkbutton(label="Автозапуск с Windows", variable=self.v_auto, selectcolor="#5EEAD4", command=lambda: _autostart(bool(self.v_auto.get())))
         m.add_separator()
         m.add_command(label="Выход", command=self.quit)
+        prev_fg = _u32.GetForegroundWindow() if sys.platform == "win32" else None
         try:
             m.tk_popup(e.x_root, e.y_root)
         finally:
             m.grab_release()
+            if sys.platform == "win32" and prev_fg and prev_fg != self._hwnd:
+                try:
+                    _u32.SetForegroundWindow(prev_fg)
+                except Exception:
+                    pass
 
     def _save_flags(self):
         self.allow_walk = self.cfg["walk"] = bool(self.v_walk.get())
         self.auto_sleep = self.cfg["auto_sleep"] = bool(self.v_sleep.get())
+        self.react = self.cfg["react"] = bool(self.v_react.get())
         if not self.allow_walk and self.state == "walk":
             self.state, self.state_end = "idle", time.monotonic() + 4.0
         _save_cfg(self.cfg)
@@ -292,6 +352,38 @@ class MiniCat:
         if now >= self.next_blink and self.state in ("idle", "walk"):
             self.blink_end, self.next_blink = now + 0.16, now + random.uniform(3.2, 6.4)
         sleep = self.manual_sleep or (self.auto_sleep and _idle_sec() > 90.0)
+
+        # Реакции без потери фокуса: буфер обмена, смена часа, поглаживание мышкой
+        if self.react:
+            if self.tick_n % 10 == 0:
+                seq = _clip_seq()
+                if seq and seq != self._clip_seq:
+                    self._clip_seq = seq
+                    if self.state != "drag" and not self.manual_sleep:
+                        if self.state == "sleep":
+                            self.state, self.state_end = "stretch", now + 1.5
+                        self.hop_t0 = now
+                        self._hearts(1)
+                        self.say(random.choice(COPY_PHRASES), 1.8)
+            if self.tick_n % 300 == 0:
+                hr = time.localtime().tm_hour
+                if hr != self._last_hour:
+                    self._last_hour = hr
+                    if self.state not in ("sleep", "drag"):
+                        self.say(HOUR_MSGS.get(hr, "разомни спину!"), 3.2)
+            if not self.drag:
+                cx, cy = self.root.winfo_pointerxy()
+                if self.state == "idle" and not sleep and abs(cx - (self.x + self.w / 2)) < 320 and abs(cy - (self.y + self.h / 2)) < 250:
+                    self.right = cx >= self.x + self.w / 2
+                if self.x + 6 <= cx <= self.x + self.w - 6 and self.y + self._oy() <= cy <= self.y + self.h:
+                    if self._hlx is not None and abs(cx - self._hlx) >= 3:
+                        self._hacc += abs(cx - self._hlx)
+                    self._hlx = cx
+                    if self._hacc >= 22 * self.scale and now >= self._hcd:
+                        self._hacc, self._hcd = 0, now + 1.8
+                        self.pet()
+                else:
+                    self._hlx, self._hacc = None, 0
 
         if self.state == "fall":
             self.vy += 0.95
@@ -320,8 +412,8 @@ class MiniCat:
                 self.fx_dirty = True
         elif self.state != "drag":
             if self.state == "sleep":
-                self.state, self.state_end = "stretch", now + 1.6
-                self.say("потянушки~", 1.8)
+                self.state, self.state_end, self.hop_t0 = "stretch", now + 1.6, now
+                self.say(random.choice(WAKE_PHRASES), 2.0)
             else:
                 if now >= self.state_end:
                     if self.state == "idle":
@@ -391,8 +483,8 @@ class MiniCat:
                     x0 += dx
                     x1 += dx
                 c.tag_lower(c.create_rectangle(x0, y0, x1, y1, fill="#141925", outline="#263147", width=1, tags="fx"), tid)
-
-
+                
+                
 def main():
     if sys.platform == "win32":
         try:
@@ -405,7 +497,5 @@ def main():
     root = tk.Tk()
     MiniCat(root)
     root.mainloop()
-
-
 if __name__ == "__main__":
     main()
