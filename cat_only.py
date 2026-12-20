@@ -30,7 +30,7 @@ TRANS = "#020304"
 
 BRK_MAX, BRK_PREP, BRK_LEN, BRK_CD, RESET_HR = 4, 120, 900, 3600, 9
 
-WORK_START, WORK_END = 10, 21
+WORK_START, WORK_END = 10, 22
 
 GRIDS = {
     "walk1": "..........OO.....OO. .........OBPO...OPBO .........OBBBBSBBBBO .........OBBBBBBBBBO .........OBBEBBBEBBO .OO......OBBBWPWBBBO OBBO.OOOOOBBBBBBBBO. .OBOOBBBBSBBBSBBBBO. ..OOBBBBBBBBBBBBBBO. ...OBBBWWWWWWWWBBBO. ...OBBOOOOOOOOOOBBO. ...OWWO........OWWO.".split(),
@@ -51,7 +51,7 @@ COATS = {
 PET_PHRASES = ("мррр…", "мур!", "ещё чуток", "кайф ♥")
 COPY_PHRASES = ("в карман!", "скопировано!", "оп, готово!")
 WAKE_PHRASES = ("о, клиент!", "потянушки~", "за работу!")
-HOUR_MSGS = {9: "удачной смены!", 10: "с открытием!", 13: "перерыв на чай?", 20: "скоро закрытие~", 21: "всё, закрытие!"}
+HOUR_MSGS = {9: "удачной смены!", 10: "с открытием!", 13: "перерыв на чай?", 21: "скоро закрытие~", 22: "всё, закрытие!"}
 
 class _RECT(ctypes.Structure):
     _fields_ = [("left", wt.LONG), ("top", wt.LONG), ("right", wt.LONG), ("bottom", wt.LONG)]
