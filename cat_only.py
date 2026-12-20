@@ -30,6 +30,8 @@ TRANS = "#020304"
 
 BRK_MAX, BRK_PREP, BRK_LEN, BRK_CD, RESET_HR = 4, 120, 900, 3600, 9
 
+WORK_START, WORK_END = 10, 21
+
 GRIDS = {
     "walk1": "..........OO.....OO. .........OBPO...OPBO .........OBBBBSBBBBO .........OBBBBBBBBBO .........OBBEBBBEBBO .OO......OBBBWPWBBBO OBBO.OOOOOBBBBBBBBO. .OBOOBBBBSBBBSBBBBO. ..OOBBBBBBBBBBBBBBO. ...OBBBWWWWWWWWBBBO. ...OBBOOOOOOOOOOBBO. ...OWWO........OWWO.".split(),
     "walk2": "..........OO.....OO. .........OBPO...OPBO .........OBBBBSBBBBO .........OBBBBBBBBBO .........OBBEBBBEBBO ..OO.....OBBBWPWBBBO .OBO.OOOOOBBBBBBBBO. ..OOOBBBBSBBBSBBBBO. ..OOBBBBBBBBBBBBBBO. ...OBBBWWWWWWWWBBBO. ...OOOBBOOOOOOBBBOO. .....OWWO....OWWO...".split(),
@@ -49,8 +51,7 @@ COATS = {
 PET_PHRASES = ("мррр…", "мур!", "ещё чуток", "кайф ♥")
 COPY_PHRASES = ("в карман!", "скопировано!", "оп, готово!")
 WAKE_PHRASES = ("о, клиент!", "потянушки~", "за работу!")
-HOUR_MSGS = {9: "удачной смены!", 10: "с открытием!", 13: "перерыв на чай?", 20: "скоро закрытие~", 22: "всё, закрытие!"}
-
+HOUR_MSGS = {9: "удачной смены!", 10: "с открытием!", 13: "перерыв на чай?", 20: "скоро закрытие~", 21: "всё, закрытие!"}
 
 class _RECT(ctypes.Structure):
     _fields_ = [("left", wt.LONG), ("top", wt.LONG), ("right", wt.LONG), ("bottom", wt.LONG)]
@@ -358,9 +359,15 @@ class MiniCat:
     def _can_take(self, now_t):
         if self._active_break(now_t):
             return False, "уже запущен"
-        items = self._day_items(_shift_day(now_t))
+        s = int(now_t) + BRK_PREP
+        day = _shift_day(s)
+        items = self._day_items(day)
         if len(items) >= BRK_MAX:
             return False, f"лимит {BRK_MAX}/{BRK_MAX}"
+        if s < _day_start_ts(day, WORK_START + 1, 0):
+            return False, f"с {WORK_START + 1}:00"
+        if s + BRK_LEN > _day_start_ts(day, WORK_END - 1, 0):
+            return False, f"до {WORK_END - 1}:00"
         if items:
             wait = int(items[-1]["e"] + BRK_CD - now_t)
             if wait > 0:
@@ -410,12 +417,16 @@ class MiniCat:
     def _add_manual(self, day, h, m):
         now_t = time.time()
         s = _day_start_ts(day, h, m)
+        e = s + BRK_LEN
         if s > now_t:
             return "Время ещё не наступило"
+        if s < _day_start_ts(day, WORK_START + 1, 0):
+            return f"Нельзя в 1-й час (с {WORK_START + 1}:00)"
+        if e > _day_start_ts(day, WORK_END - 1, 0):
+            return f"Нельзя в последний час (до {WORK_END - 1}:00)"
         items = self._day_items(day)
         if len(items) >= BRK_MAX:
             return f"Уже записано {BRK_MAX}/{BRK_MAX} за смену"
-        e = s + BRK_LEN
         for it in items:
             if s < it["e"] + BRK_CD and it["s"] < e + BRK_CD:
                 return f"Меньше часа от {_fmt_hm(it['s'])}–{_fmt_hm(it['e'])}"
