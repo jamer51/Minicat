@@ -362,7 +362,7 @@ class MiniCat:
         if len(items) >= BRK_MAX:
             return False, f"лимит {BRK_MAX}/{BRK_MAX}"
         if items:
-            wait = int(items[-1]["s"] + BRK_CD - now_t)
+            wait = int(items[-1]["e"] + BRK_CD - now_t)
             if wait > 0:
                 return False, f"через {(wait + 59) // 60} мин"
         return True, ""
@@ -415,10 +415,10 @@ class MiniCat:
         items = self._day_items(day)
         if len(items) >= BRK_MAX:
             return f"Уже записано {BRK_MAX}/{BRK_MAX} за смену"
-        for it in items:
-            if abs(s - it["s"]) < BRK_CD:
-                return f"Меньше часа до {_fmt_hm(it['s'])}"
         e = s + BRK_LEN
+        for it in items:
+            if s < it["e"] + BRK_CD and it["s"] < e + BRK_CD:
+                return f"Меньше часа от {_fmt_hm(it['s'])}–{_fmt_hm(it['e'])}"
         self.breaks.setdefault(day, []).append({"s": s, "e": e, "m": True})
         self.breaks[day].sort(key=lambda x: x["s"])
         _save_breaks(self.breaks)
